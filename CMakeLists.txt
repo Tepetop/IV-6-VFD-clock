@@ -45,17 +45,18 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
-    Core/Src/iv6.c
-    Core/Src/74hc595.c
-    #Core/Src/ds3231.c
-    Core/Src/button_debounce.c
-    Core/Src/74hc164.c
+    Core/Src/Drivers/iv6.c
+    Core/Src/Drivers/74hc595.c
+    #Core/Src/Drivers/ds3231.c
+    Core/Src/Drivers/button_debounce.c
+    Core/Src/Drivers/74hc164.c
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
     Core/Inc
+    Core/Inc/Drivers
 )
 
 # Add project symbols (macros)

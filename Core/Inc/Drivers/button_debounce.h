@@ -8,6 +8,8 @@
 #ifndef INC_BUTTON_DEBOUNCE_H_
 #define INC_BUTTON_DEBOUNCE_H_
 
+#include "stm32f1xx_hal.h"
+
 /*  	Toggle value to add release routine support ( 1 -> HIGH, 0 -> LOW) */
 #define BUTTON_RELEASE_ACTION 0
 
