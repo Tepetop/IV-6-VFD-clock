@@ -47,15 +47,17 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     Core/Src/Drivers/iv6.c
     Core/Src/Drivers/74hc595.c
-    #Core/Src/Drivers/ds3231.c
+    Core/Src/Drivers/ds3231.c
     Core/Src/Drivers/button_debounce.c
     Core/Src/Drivers/74hc164.c
+    Core/Src/App/clock_app.c
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
     Core/Inc
+    Core/Inc/App
     Core/Inc/Drivers
 )
 

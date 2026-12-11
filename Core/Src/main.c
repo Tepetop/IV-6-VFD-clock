@@ -26,7 +26,8 @@
 /* USER CODE BEGIN Includes */
 #include "74hc595.h"
 #include "iv6.h"
-#include "ds3231.h"
+#include "button_debounce.h"
+#include "clock_app.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -36,13 +37,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define DISPLAY_REFRESH_PERIOD_MS 2u
-#define RTC_ALARM2_PERIOD_MS      2000u
-
-#define RTC_SIM_START_HOUR        12u
-#define RTC_SIM_START_MINUTE      00u
-#define RTC_SIM_START_SECOND      0u
-
+#define APP_BUTTON_DEBOUNCE_MS   30U
+#define APP_BUTTON_LONG_PRESS_MS 200U
+#define APP_BUTTON_REPEAT_MS     150U
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -53,81 +50,74 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-static HC595_t ShiftReg595;
-static IV6_t VfdDisplay;
-
-static DS3231_t Rtc;
-static DS3231_DateTime RtcNow;
-static DS3231_Alarm2 RtcAlarm2;
-
-static uint32_t LastDisplayRefreshTick = 0u;
+static HC595_t shift_reg;
+static IV6_t vfd_display;
+static IV6_t *mux_display = NULL;
+static ClockApp_t clock_app;
+static Button_t btn_set;
+static Button_t btn_dec;
+static Button_t btn_inc;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
-static bool App_IsLeapYear(uint16_t year_full);
-static uint8_t App_DaysInMonth(uint8_t month, uint16_t year_full);
-static void App_IncrementOneMinute(DS3231_DateTime *dt);
-static void App_UpdateDisplayFromTime(IV6_t *display, const DS3231_DateTime *dt);
-static void App_RtcHardwareInit(DS3231_t *hrtc);
-static void App_RtcAlarm2Callback(void);
+static void app_bind_buttons(void);
+static void app_on_set(void);
+static void app_on_increment(void);
+static void app_on_decrement(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-static void App_UpdateDisplayFromTime(IV6_t *display, const DS3231_DateTime *dt)
+/**
+ * @brief Attaches the three front-panel keys to the clock editor.
+ */
+static void app_bind_buttons(void)
 {
-  if (display == NULL || dt == NULL) {
-    return;
-  }
+  ButtonInitKey(&btn_set, SET_BUTTON_GPIO_Port, SET_BUTTON_Pin,
+                APP_BUTTON_DEBOUNCE_MS, APP_BUTTON_LONG_PRESS_MS, APP_BUTTON_REPEAT_MS,
+                BUTTON_MODE_POLLING);
+  ButtonRegisterPressCallback(&btn_set, app_on_set);
 
-  uint8_t digits[IV6_DIGITS_COUNT] = {
-    (uint8_t)(dt->minutes % 10u),
-    (uint8_t)(dt->minutes / 10u),
-    (uint8_t)(dt->hours % 10u),
-    (uint8_t)(dt->hours / 10u)
-  };
+  ButtonInitKey(&btn_inc, INC_BUTTON_GPIO_Port, INC_BUTTON_Pin,
+                APP_BUTTON_DEBOUNCE_MS, APP_BUTTON_LONG_PRESS_MS, APP_BUTTON_REPEAT_MS,
+                BUTTON_MODE_POLLING);
+  ButtonRegisterPressCallback(&btn_inc, app_on_increment);
+  ButtonRegisterLongPressCallback(&btn_inc, app_on_increment);
+  ButtonRegisterRepeatCallback(&btn_inc, app_on_increment);
 
-  IV6_SetDigits(display, digits);
-  IV6_SetDot(display, 2, true);
+  ButtonInitKey(&btn_dec, DEC_BUTTON_GPIO_Port, DEC_BUTTON_Pin,
+                APP_BUTTON_DEBOUNCE_MS, APP_BUTTON_LONG_PRESS_MS, APP_BUTTON_REPEAT_MS,
+                BUTTON_MODE_POLLING);
+  ButtonRegisterPressCallback(&btn_dec, app_on_decrement);
+  ButtonRegisterLongPressCallback(&btn_dec, app_on_decrement);
+  ButtonRegisterRepeatCallback(&btn_dec, app_on_decrement);
 }
 
-static void App_RtcHardwareInit(DS3231_t *hrtc)
+/**
+ * @brief SET press callback. Enters edit, switches the field, or saves.
+ */
+static void app_on_set(void)
 {
-  if (hrtc == NULL) {
-    return;
-  }
-
-  /* Inicjalizacja z użyciem realnego sprzętu I2C1 */
-  if (DS3231_Init(hrtc, &hi2c1, DS3231_SQW_PORT, DS3231_SQW_PIN, DS3231_I2C_ADDR, DS3231_FORMAT_24H) != DS3231_OK) {
-    return;
-  }
-
-  /* Odczytaj aktualny czas */
-  DS3231_GetDateTime(hrtc, &RtcNow);
-
-  /* Konfiguracja Alarmu 2: 1 minuta */
-  RtcAlarm2.minutes = 0u;
-  RtcAlarm2.hours = 0u;
-  RtcAlarm2.ampm = DS3231_AM;
-  RtcAlarm2.format = DS3231_FORMAT_24H;
-  RtcAlarm2.day_date = 0u;
-  RtcAlarm2.mode = DS3231_ALM2_EVERY_MINUTE;
-
-  if (DS3231_SetAlarm2(hrtc, &RtcAlarm2) != DS3231_OK) {
-    /* Błąd ustawienia alarmu */
-  }
-
-  /* Włącz przerwanie alarmu 2 */
-  DS3231_EnableAlarm2Interrupt(hrtc);
+  ClockApp_OnSet(&clock_app);
 }
 
-static void App_RtcAlarm2Callback(void)
+/**
+ * @brief Plus-key callback. Steps the edited field up, including key repeat.
+ */
+static void app_on_increment(void)
 {
-  /* Aktualizacja wyświetlacza po odebraniu przerwania alarmu 2 */
-  App_UpdateDisplayFromTime(&VfdDisplay, &RtcNow);
+  ClockApp_OnIncrement(&clock_app);
+}
+
+/**
+ * @brief Minus-key callback. Steps the edited field down, including key repeat.
+ */
+static void app_on_decrement(void)
+{
+  ClockApp_OnDecrement(&clock_app);
 }
 
 /* USER CODE END 0 */
@@ -164,17 +154,22 @@ int main(void)
   MX_I2C1_Init();
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
-  HC595_Init(&ShiftReg595, SER_GPIO_Port, SER_Pin, SRCLK_Pin, SRCLEAR_Pin, RCLK_Pin, OE_Pin);
-  HC595_SetOutputEnable(&ShiftReg595, true);
-  HC595_SetShiftClear(&ShiftReg595, false);
+  HC595_Init(&shift_reg, SER_GPIO_Port, SER_Pin, SRCLK_Pin, SRCLEAR_Pin, RCLK_Pin, OE_Pin);
+  HC595_SetOutputEnable(&shift_reg, true);
+  HC595_SetShiftClear(&shift_reg, false);
 
-  IV6_Init(&VfdDisplay, &ShiftReg595);
+  IV6_Init(&vfd_display, &shift_reg);
+  mux_display = &vfd_display;
 
-  App_RtcHardwareInit(&RtcSim);
-  LastDisplayRefreshTick = HAL_GetTick();
-  LastAlarm2Tick = HAL_GetTick();
+  if (ClockApp_Init(&clock_app, &hi2c1, &vfd_display, SQW_IN_GPIO_Port, SQW_IN_Pin) != DS3231_OK) {
+    Error_Handler();
+  }
 
-  App_UpdateDisplayFromTime(&VfdDisplay, &RtcNow);
+  app_bind_buttons();
+
+  if (HAL_TIM_Base_Start_IT(&htim2) != HAL_OK) {
+    Error_Handler();
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -184,21 +179,10 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    uint32_t now = HAL_GetTick();
-
-    if ((uint32_t)(now - LastDisplayRefreshTick) >= DISPLAY_REFRESH_PERIOD_MS) {
-      LastDisplayRefreshTick = now;
-      IV6_RefreshStep(&VfdDisplay);
-    }
-
-    if (RtcSim.DS3231_IRQ_Flag != 0u) {
-      if ((RtcSim.DS3231_IRQ_Alarm & DS3231_IRQ_ALARM2) != 0u) {
-        App_RtcAlarm2Callback();
-      }
-
-      RtcSim.DS3231_IRQ_Alarm = DS3231_IRQ_NONE;
-      RtcSim.DS3231_IRQ_Flag = 0u;
-    }
+    ClockApp_Process(&clock_app, HAL_GetTick());
+    ButtonTask(&btn_set);
+    ButtonTask(&btn_dec);
+    ButtonTask(&btn_inc);
   }
   /* USER CODE END 3 */
 }
@@ -243,6 +227,28 @@ void SystemClock_Config(void)
 
 /* USER CODE BEGIN 4 */
 
+/**
+ * @brief Multiplex tick. Refreshes one IV-6 lamp and returns.
+ * @param[in] htim Timer that elapsed.
+ */
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+  if (htim == &htim2) {
+    IV6_RefreshStep(mux_display);
+  }
+}
+
+/**
+ * @brief Latches the DS3231 1 Hz edge. The time is read later in the main loop.
+ * @param[in] gpio_pin Pin that triggered EXTI.
+ */
+void HAL_GPIO_EXTI_Callback(uint16_t gpio_pin)
+{
+  if (gpio_pin == SQW_IN_Pin) {
+    ClockApp_OnSqwEdge(&clock_app);
+  }
+}
+
 /* USER CODE END 4 */
 
 /**
@@ -252,7 +258,8 @@ void SystemClock_Config(void)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-  /* User can add his own implementation to report the HAL error return state */
+  HC595_SetOutputEnable(&shift_reg, false);
+  HAL_GPIO_WritePin(OE_GPIO_Port, OE_Pin, GPIO_PIN_SET);
   __disable_irq();
   while (1)
   {
