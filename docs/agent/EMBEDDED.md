@@ -17,9 +17,9 @@ Szkic w `main.c` (krok multipleksu co `2 ms` w pętli oraz alarm 2 co minutę) n
       App_UpdateDisplayFromTime(&clock.display, &clock.now);
     }
   }
-  ButtonTask(&btn_set, now_tick);
-  ButtonTask(&btn_plus, now_tick);
-  ButtonTask(&btn_minus, now_tick);
+  ButtonTask(&btn_set);
+  ButtonTask(&btn_dec);
+  ButtonTask(&btn_inc);
   ```
 - **Zakaz `HAL_MAX_DELAY` i `HAL_Delay()` w pracy ciągłej:** Do I2C przekazuj `DS3231_I2C_TIMEOUT` (`100 ms`). `HAL_Delay()` dopuszczaj tylko na czas inicjalizacji, zanim wystartuje timer multipleksu. W pętli odmierzaj czas odejmowaniem `(now_tick - start_tick) >= period_ms`.
   ```c
@@ -35,37 +35,37 @@ Szkic w `main.c` (krok multipleksu co `2 ms` w pętli oraz alarm 2 co minutę) n
   ```c
   void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
   {
-    if (htim == mux_tim) {
+    if (htim == &htim2) {
       IV6_RefreshStep(mux_display);
     }
   }
   ```
-- **SQW 1 Hz tylko stawia flagę:** W `EXTI` zapisz `volatile` flagę i wyjdź. Kasuj ją w pętli **przed** odczytem I2C, żeby zbocze, które przyjdzie w trakcie transakcji, nie zniknęło. Czas na wyświetlacz bierz z `DS3231_GetDateTime()`, nie z licznika programowego.
+- **SQW 1 Hz tylko stawia flagę:** `PA2` (`SQW_IN`) jest zboczem narastającym. W `EXTI` zapisz `volatile` flagę i wyjdź. Kasuj ją w pętli **przed** odczytem I2C, żeby kolejne zbocze nie zniknęło w trakcie transakcji. Czas na wyświetlacz bierz z `DS3231_GetDateTime()`, nie z licznika programowego. Przyciski `PA10`/`PA11`/`PA12` nie wchodzą do tego callbacku.
   ```c
   void HAL_GPIO_EXTI_Callback(uint16_t gpio_pin)
   {
-    if (gpio_pin == clock.sqw_pin) {
+    if (gpio_pin == SQW_IN_Pin) {
       clock.sqw_pending = 1U;
-    } else {
-      ButtonIRQHandler(&btn_set, gpio_pin);
     }
   }
   ```
 - **Jeden pisarz bufora lamp:** `DigitSegments[]` zapisuje wyłącznie pętla główna, a przerwanie timera tylko je czyta. Nowy wygląd cyfry policz w zmiennej lokalnej i zapisz jednym bajtem. `IV6_Blank()` oraz każda zmiana `ScanIndex` z pętli wymaga chwilowego wyłączenia przerwania multipleksu. Nie wołaj `IV6_RefreshStep()` z pętli, gdy timer już działa.
-- **Przyciski maszyną stanu, nie kolejką bajtów:** `SET`, `+` i `–` obsługuj w pętli przez `ButtonTask()` (drgania, długie wciśnięcie, repetycja). Z `EXTI` wolno tylko ustawić flagę przycisku. Bufor kołowy dodawaj dopiero wtedy, gdy jedno przerwanie może zostawić kilka różnych zdarzeń, zanim pętla je zbierze. Flaga 1 Hz takim buforem nie jest.
+- **Przyciski maszyną stanu w pętli:** `SET` (`PA10`), `–` (`PA11`) i `+` (`PA12`) inicjalizuj jako `BUTTON_MODE_POLLING` i obsługuj przez `ButtonTask()` (drgania, długie wciśnięcie, repetycja). Nie ustawiaj ich jako EXTI. Wciśnięcie to stan niski. Bufor kołowy dodawaj dopiero wtedy, gdy jedno przerwanie może zostawić kilka różnych zdarzeń, zanim pętla je zbierze. Flaga 1 Hz takim buforem nie jest.
 - **Tryb ustawiania nie tyka biegnącego czasu:** Wejście i wyjście robi `SET`. Krótki `SET` przełącza edycję godzin → minut. `+` i `–` zmieniają wybraną wartość w kopii czasu trzymanej w RAM. Dopóki tryb trwa, pętla ignoruje flagę SQW przy aktualizacji wyświetlacza i nie inkrementuje czasu. Wyjście z trybu wykonuje jeden `DS3231_SetDateTime()` z pętli, potem wraca do odczytu z SQW.
 
 ## Magistrale, NVIC i anody
-- **I2C tylko z kontekstu pętli:** DS3231 jest jedynym układem na I2C w V1. Nie wołaj HAL I2C z ISR timera ani z `EXTI`. Adres 7-bit to `0x68`.
-- **Hierarchia NVIC (grupa `NVIC_PRIORITYGROUP_4`):** Po dodaniu timera i SQW ustaw priorytety tak, aby multipleks był ważniejszy od SQW, a SQW ważniejszy od przycisków. `SysTick` zostaje najniżej i nie jest wyłączany. Dzisiejszy `EXTI15_10` ma priorytet `0`, bo w `.ioc` nie ma jeszcze timera — nie zostawiaj przycisku ponad multipleksem.
+- **I2C tylko z kontekstu pętli:** DS3231 wisi na `I2C1` (`PB6`/`PB7`, `100 kHz`) i jest jedynym układem na tej magistrali. Wołaj blokujące `HAL_I2C_Master_Transmit` / `Receive` z pętli, z timeoutem `DS3231_I2C_TIMEOUT`. Nie wołaj ich z ISR `TIM2` ani z `EXTI`. Adres 7-bit to `0x68`. Przerwania `I2C1_EV` i `I2C1_ER` są włączone w CubeMX, ale nie przerzucaj sterownika na wariant `*_IT`.
+- **Hierarchia NVIC (grupa `NVIC_PRIORITYGROUP_4`):** Niższa liczba oznacza pilniejsze przerwanie. `TIM2` (multipleks) jest najpilniejszy, potem `EXTI2` (SQW na `PA2`), potem `I2C1_EV` i `I2C1_ER` (ten sam poziom, żeby nie zagnieżdżały się nawzajem), na końcu `EXTI15_10` (`PC13`). `SysTick` ma priorytet `15` (`TICK_INT_PRIORITY`) i nie jest wyłączany. Wartości siedzą w `IV6_Clock.ioc` oraz w `HAL_NVIC_SetPriority()` generowanym przez CubeMX.
   ```c
-  HAL_NVIC_SetPriority(TIMx_IRQn, 1U, 0U);
-  HAL_NVIC_SetPriority(EXTIx_SQW_IRQn, 2U, 0U);
+  HAL_NVIC_SetPriority(TIM2_IRQn, 1U, 0U);
+  HAL_NVIC_SetPriority(EXTI2_IRQn, 2U, 0U);
+  HAL_NVIC_SetPriority(I2C1_EV_IRQn, 3U, 0U);
+  HAL_NVIC_SetPriority(I2C1_ER_IRQn, 3U, 0U);
   HAL_NVIC_SetPriority(EXTI15_10_IRQn, 4U, 0U);
   ```
 - **Brak DMA, UART, SPI i współdzielonej magistrali:** Segmenty i siatki idą przez GPIO `74HC595`, nie przez SPI. Nie włączaj przerwań DMA „na zapas” i nie przenoś reguł współdzielenia `CS` z innych projektów.
 - **Bez watchdoga i bez uśpienia:** W V1 nie uruchamiaj `IWDG`, `WWDG` ani `HAL_PWR_EnterSTOPMode()`. Nie wołaj `HAL_SuspendTick()` — pętla i przyciski stoją na `HAL_GetTick()`.
-- **Martwa pętla błędu gasi anody:** Zanim `Error_Handler()` wyłączy przerwania i zostanie w `while (1)`, wyłącz wyjścia `74HC595` (`OE` aktywne niskie, więc stan wysoki). Inaczej ostatnia siatka zostaje pod około `30 V`.
+- **Martwa pętla błędu gasi anody:** Zanim `Error_Handler()` wyłączy przerwania i zostanie w `while (1)`, wyłącz wyjścia `74HC595` (`OE` aktywne niskie, więc stan wysoki). Inaczej ostatnia lampa zostaje wysterowana przez ULN2803A pod około `30 V`.
   ```c
   void Error_Handler(void)
   {

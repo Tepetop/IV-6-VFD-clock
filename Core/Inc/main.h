@@ -64,6 +64,9 @@ void Error_Handler(void);
 #define SER_GPIO_Port GPIOA
 #define SRCLK_Pin GPIO_PIN_1
 #define SRCLK_GPIO_Port GPIOA
+#define SQW_IN_Pin GPIO_PIN_2
+#define SQW_IN_GPIO_Port GPIOA
+#define SQW_IN_EXTI_IRQn EXTI2_IRQn
 #define OE_Pin GPIO_PIN_4
 #define OE_GPIO_Port GPIOA
 #define USER_LED_Pin GPIO_PIN_5
@@ -72,6 +75,12 @@ void Error_Handler(void);
 #define RCLK_GPIO_Port GPIOA
 #define SRCLEAR_Pin GPIO_PIN_7
 #define SRCLEAR_GPIO_Port GPIOA
+#define SET_BUTTON_Pin GPIO_PIN_10
+#define SET_BUTTON_GPIO_Port GPIOA
+#define DEC_BUTTON_Pin GPIO_PIN_11
+#define DEC_BUTTON_GPIO_Port GPIOA
+#define INC_BUTTON_Pin GPIO_PIN_12
+#define INC_BUTTON_GPIO_Port GPIOA
 #define TMS_Pin GPIO_PIN_13
 #define TMS_GPIO_Port GPIOA
 #define TCK_Pin GPIO_PIN_14
