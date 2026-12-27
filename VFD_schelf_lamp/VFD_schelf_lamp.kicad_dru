@@ -1,0 +1,51 @@
+(version 1)
+
+# JLCPCB 2-Layer Standard FR-4 (1.6mm, 1oz Cu) Manufacturing Design Rules
+# Reference: https://jlcpcb.com/capabilities/pcb-capabilities
+# 2-layer standard limits: 5 mil (0.127mm) trace/space, 0.30mm min via drill,
+# 0.45mm min via dia (0.50mm+ rec), 0.13mm annular ring, 0.30mm Cu-to-edge,
+# 0.50mm hole-to-hole (diff nets), 1.0mm/0.15mm min silkscreen.
+
+(rule "JLCPCB_2L_Min_Track_Width"
+    (constraint track_width (min 0.15mm))
+)
+
+(rule "JLCPCB_2L_Min_Clearance"
+    (constraint clearance (min 0.15mm))
+)
+
+(rule "JLCPCB_2L_Via_Limits"
+    (constraint via_diameter (min 0.50mm))
+    (constraint via_hole (min 0.30mm))
+    (constraint annular_width (min 0.13mm))
+)
+
+(rule "JLCPCB_2L_Hole_Clearance"
+    (constraint hole_clearance (min 0.25mm))
+    (constraint hole_to_hole (min 0.50mm))
+)
+
+(rule "JLCPCB_2L_Copper_To_Edge"
+    (constraint edge_clearance (min 0.35mm))
+)
+
+(rule "JLCPCB_2L_Silkscreen"
+    (constraint silk_clearance (min 0.15mm))
+    (constraint text_height (min 1.0mm))
+    (constraint text_thickness (min 0.15mm))
+)
+
+(rule "HV_25_30V_Clearance"
+    (condition "A.NetClass == 'HV'")
+    (constraint clearance (min 0.28mm))
+)
+
+(rule "HV_Same_Pin_Row_Exception"
+    (condition "A.Type == 'Pad' && B.Type == 'Pad' && A.Parent == B.Parent")
+    (constraint clearance (min 0.20mm))
+)
+
+(rule "Filament_High_Current_Width"
+    (condition "A.NetClass == 'FILAMENT'")
+    (constraint track_width (min 0.50mm))
+)
